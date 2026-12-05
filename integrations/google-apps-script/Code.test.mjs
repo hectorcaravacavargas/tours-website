@@ -191,7 +191,24 @@ test('valid booking is accepted and priced on the server, ignoring the browser t
   assert.equal(result.ok, true)
   assert.equal(result.booking.total, 150)
   assert.equal(result.booking.email, 'prueba@example.com')
-  assert.equal(result.booking.paymentStatus, 'simulated') // PAYMENT_MODE 'demo' never trusts "paid"
+})
+
+test('every booking is paid on tour day, by card reader or cash; the browser reference and status are ignored', () => {
+  const { ctx } = loadScript()
+  const card = ctx.validateBooking(VALID, NOW).booking
+  assert.equal(card.paymentMethod, 'card')
+  assert.equal(card.paymentReference, '') // filled by hand with the voucher number, if wanted
+  assert.equal(ctx.paymentLabel(card, 'es'), 'Tarjeta (datáfono) — se paga el día del tour')
+  assert.equal(ctx.paymentLabel(card, 'en'), 'Card — paid on tour day')
+  const email = ctx.renderEmail({ ...card, code: 'TRP-1', createdAt: new Date() }, 'customer')
+  assert.match(email, /Tarjeta \(datáfono\) — se paga el día del tour/)
+  assert.doesNotMatch(email, /demostración|PAY-123/)
+  assert.match(ctx.renderPlainText({ ...card, code: 'TRP-1', createdAt: new Date() }, 'business'), /Método: Tarjeta \(datáfono\)/)
+
+  const cash = ctx.validateBooking({ ...VALID, payment: { method: 'cash' } }, NOW).booking
+  assert.equal(cash.paymentMethod, 'cash')
+  assert.equal(ctx.paymentLabel(cash, 'es'), 'Efectivo — se paga el día del tour')
+  assert.equal(ctx.validateBooking({ ...VALID, payment: { method: 'bitcoin' } }, NOW).booking.paymentMethod, 'card')
 })
 
 test('invalid bookings are rejected with a reason', () => {
@@ -275,7 +292,8 @@ test('a booking writes a safe, formatted row, a calendar link and two escaped em
     assert.ok(mail.htmlBody.includes('$150'))
   }
   assert.ok(business.htmlBody.includes('&lt;script&gt;'))
-  assert.ok(business.htmlBody.includes('PAY-123'))
+  assert.ok(!business.htmlBody.includes('PAY-123'), 'no online payment: a browser-sent reference is ignored')
+  assert.ok(business.htmlBody.includes('se paga el día del tour'))
   assert.ok(!customer.htmlBody.includes('HYPERLINK') && !customer.body.includes('HYPERLINK'), 'no visitor free text to an unverified address')
   assert.ok(!customer.htmlBody.includes('PAY-123') && !customer.body.includes('PAY-123'))
   assert.ok(business.htmlBody.includes('https://wa.me/447700900123'), 'WhatsApp link drops the 00 prefix')

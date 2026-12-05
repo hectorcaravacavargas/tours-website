@@ -22,8 +22,7 @@ Todo corre en la cuenta de Google del negocio, sin servidor propio y sin costo.
    | `NOTIFY_EMAILS` | Correos del negocio que reciben la notificación, separados por coma | Sí |
    | `CALENDAR_ID` | ID de un calendario específico (*Configuración del calendario → Integrar el calendario*) | No; si falta, usa el calendario principal de la cuenta |
 
-   Los correos del negocio viven ahí, no en el código, así no quedan en el repositorio.
-6. **Autorizar y preparar.** En el editor, elegir la función `setup` en el selector junto a *Depurar* (por defecto aparece `doPost`, que no prepara nada) y presionar *Ejecutar*. Google pide permisos para la hoja, el calendario y el envío de correos. `setup` fija la zona horaria de la hoja en Costa Rica, guarda el ID de la hoja en `SPREADSHEET_ID` (la aplicación web la abre por ID) y crea la pestaña `Reservas` con sus encabezados.
+   Los correos del negocio viven ahí, no en el código, así no quedan en el repositorio.6. **Autorizar y preparar.** En el editor, elegir la función `setup` en el selector junto a *Depurar* (por defecto aparece `doPost`, que no prepara nada) y presionar *Ejecutar*. Google pide permisos para la hoja, el calendario y el envío de correos. `setup` fija la zona horaria de la hoja en Costa Rica, guarda el ID de la hoja en `SPREADSHEET_ID` (la aplicación web la abre por ID) y crea la pestaña `Reservas` con sus encabezados.
 7. **Publicar.** *Implementar → Nueva implementación → Tipo: Aplicación web*:
    - *Ejecutar como:* **Yo**
    - *Quién tiene acceso:* **Cualquier persona**
@@ -47,9 +46,9 @@ La columna **Estado** es la única pensada para editar a mano: desplegable con *
 La URL `/exec` es pública: cualquiera que la conozca puede enviarle datos. Por eso el script desconfía de todo lo que recibe:
 
 - **Valida otra vez en el servidor:** nombre (solo letras, espacios, apóstrofo y guion), correo, teléfono, fecha real y futura, horario permitido, mínimo y máximo de personas, y que la salida no esté a menos de 1 hora (hora de Costa Rica).
-- **El comprobante del cliente nunca repite texto libre** que haya escrito el visitante (comentarios, referencias). Como se envía a una dirección que nadie verificó, eso evita que alguien use el sitio para mandar spam o phishing desde el Gmail del negocio. Los comentarios sí aparecen en el correo del negocio, la hoja y el calendario.
+- **El comprobante del cliente nunca repite texto libre** que haya escrito el visitante (comentarios). Como se envía a una dirección que nadie verificó, eso evita que alguien use el sitio para mandar spam o phishing desde el Gmail del negocio. Los comentarios sí aparecen en el correo del negocio, la hoja y el calendario.
 - **Calcula el precio él mismo** (personas × precio); ignora cualquier total que mande el navegador.
-- **Nunca marca un pago como "pagado" por lo que diga el navegador.** Mientras `PAYMENT_MODE` sea `'demo'`, el pago figura como *Simulado (demo) — sin cobro*.
+- **No se cobra nada en línea** y el sitio nunca recibe datos de tarjeta. La columna **Pago** solo dice cómo va a pagar el cliente el día del tour (*Tarjeta (datáfono) — se paga el día del tour* o *Efectivo — se paga el día del tour*); cualquier referencia o estado de pago que mande el navegador se ignora.
 - **Campo trampa (honeypot):** los bots que lo llenan reciben un "ok" falso y no se guarda nada.
 - **Límites:** máximo 3 reservas por dirección cada 10 minutos (también cuenta variantes como `ana+promo@gmail.com`). No hay un límite global a propósito: un atacante podría usarlo para bloquear las reservas reales. Antes de enviar, el script revisa la cuota diaria de Gmail; si no alcanza, la reserva igual se guarda y el sitio se entera de que no salió el correo.
 - **Escapa el HTML** de los correos y del calendario, y **guarda todo texto del visitante como texto** en la hoja: un comentario como `=HYPERLINK(...)` no se ejecuta, y los teléfonos conservan el `+` o los ceros iniciales.
@@ -59,13 +58,13 @@ La URL `/exec` es pública: cualquiera que la conozca puede enviarle datos. Por 
 
 Con una cuenta de Gmail gratuita, Apps Script permite 100 destinatarios de correo por día y 5.000 eventos de calendario por día ([cuotas oficiales](https://developers.google.com/apps-script/guides/services/quotas)). Cada reserva usa 1 destinatario por cada correo de `NOTIFY_EMAILS` más 1 para el cliente: con un solo correo del negocio son 2, o sea unas 50 reservas por día, muy por encima de lo esperado. Si se llega al límite, primero se envía la notificación al negocio; la reserva igual se guarda en la hoja y el calendario, y la confirmación en el sitio no dice "te enviamos el comprobante" (el código de reserva siempre se muestra en pantalla).
 
-## Pasarela de pago (pendiente)
+## Pago: el día del tour
 
-Hoy el pago es simulado (`src/features/booking/services/payment.js`) y el navegador registra la reserva. Cuando se conecte una pasarela real:
+El cliente paga al llegar al punto de encuentro, con datáfono o en efectivo; el formulario solo pregunta cuál de los dos va a usar. La columna **Ref. pago** queda vacía para anotar a mano el número de comprobante del datáfono, si se quiere.
 
-1. El cobro lo confirma la pasarela, y el registro de la reserva debe dispararlo **su webhook** (de servidor a servidor), no el navegador.
-2. Apps Script no puede leer los encabezados HTTP de una petición, y la mayoría de las pasarelas firman sus webhooks en un encabezado. Por eso conviene una función serverless pequeña (en el mismo hosting del sitio) que verifique la firma y luego llame a este script con un secreto compartido.
-3. Recién entonces se cambia `PAYMENT_MODE` y el estado pasa a *Pagado*.
+Como no hay cobro por adelantado, una persona que no se presenta no pierde nada. Conviene confirmar por WhatsApp el día anterior (el correo del negocio trae el botón para escribirle al cliente). Si los plantones se vuelven un problema, se puede pedir un adelanto con un link de pago del banco, sin tocar el sitio.
+
+Si algún día se cobra en línea: el registro de la reserva debe dispararlo el **webhook** de la pasarela, no el navegador, y como Apps Script no puede leer encabezados HTTP (donde las pasarelas firman sus webhooks), hace falta una función serverless pequeña que verifique la firma y luego llame a este script con un secreto compartido.
 
 ## Factura electrónica
 

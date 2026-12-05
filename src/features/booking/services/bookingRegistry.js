@@ -10,7 +10,7 @@ export async function registerBooking(booking) {
     // Local development without the integration: keep the flow usable
     if (import.meta.env.DEV) {
       console.info('[booking] VITE_BOOKINGS_URL is not set; registration skipped', booking)
-      return { code: null, emailed: false }
+      return { code: 'DEV-LOCAL', emailed: false }
     }
     // In production a missing endpoint must fail loudly, never lose a booking silently
     throw new Error('bookings_endpoint_missing')

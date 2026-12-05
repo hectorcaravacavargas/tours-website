@@ -12,8 +12,7 @@
  *   NOTIFY_EMAILS   business emails that get the notification, comma-separated (required)
  *   CALENDAR_ID     calendar for the events (optional; defaults to the account's main calendar)
  *   SPREADSHEET_ID  written by setup(); the web app opens the sheet by id (getActive* is not
- *                   guaranteed in web-app executions)
- */
+ *                   guaranteed in web-app executions) */
 
 const CONFIG = {
   BUSINESS_NAME: 'Tour de Caballos El Trapiche',
@@ -34,8 +33,6 @@ const CONFIG = {
   MAPS_URL: 'https://maps.google.com/?q=10.4266613,-84.5951054',
   MEETING_POINT: 'Finca El Trapiche — Abanico de Peñas Blancas, La Fortuna',
   SHEET_NAME: 'Reservas',
-  // 'demo' until the payment gateway confirms charges server-side (see README → Pasarela de pago)
-  PAYMENT_MODE: 'demo',
   // Per-address cap in fixed 10-minute windows. There is deliberately no global cap: one attacker
   // could use it to block every real booking. Gmail's daily quota is checked before each send instead.
   RATE_LIMIT: { MAX_PER_EMAIL: 3, EMAIL_WINDOW_SECONDS: 600 },
@@ -180,9 +177,9 @@ function validateBooking(input, now) {
       childPrice: CONFIG.CHILD_PRICE,
       // priced here, never taken from the browser
       total: adults * CONFIG.ADULT_PRICE + children * CONFIG.CHILD_PRICE,
-      paymentMethod: 'card',
-      paymentReference: cleanText(payment.reference, 40),
-      paymentStatus: CONFIG.PAYMENT_MODE === 'demo' ? 'simulated' : 'pending_verification',
+      // Nothing is charged online: the customer pays at the meeting point, by card reader or cash
+      paymentMethod: payment.method === 'cash' ? 'cash' : 'card',
+      paymentReference: '', // the business may type the card voucher number into the sheet by hand
     },
   }
 }
@@ -529,8 +526,8 @@ const TEXT = {
     customer: 'Cliente', name: 'Nombre', email: 'Correo', phone: 'Teléfono', notes: 'Comentarios',
     payment: 'Pago', adults: 'Adultos', children: `Niños (menores de ${CONFIG.CHILD_AGE_LIMIT})`,
     subtotal: 'Subtotal', qtyAt: (n, price) => `${n} × $${price}`,
-    each: 'c/u', total: 'Total', taxes: 'Impuestos incluidos', method: 'Método', card: 'Tarjeta',
-    bookingCode: 'Código de reserva', reference: 'Referencia de pago', status: 'Estado',
+    each: 'c/u', total: 'Total', taxes: 'Impuestos incluidos', method: 'Método',
+    bookingCode: 'Código de reserva',
     beforeTitle: 'Antes de tu tour',
     bring: 'Lleva zapatos cerrados, pantalón largo, protector solar, repelente, agua y una muda de ropa extra.',
     policy: 'Políticas: si no te presentas no hay reembolso, y no se aceptan cancelaciones por condiciones climáticas.',
@@ -547,8 +544,8 @@ const TEXT = {
     customer: 'Customer', name: 'Name', email: 'Email', phone: 'Phone', notes: 'Comments',
     payment: 'Payment', adults: 'Adults', children: `Children (under ${CONFIG.CHILD_AGE_LIMIT})`,
     subtotal: 'Subtotal', qtyAt: (n, price) => `${n} × $${price}`,
-    each: 'each', total: 'Total', taxes: 'Taxes included', method: 'Method', card: 'Card',
-    bookingCode: 'Booking code', reference: 'Payment reference', status: 'Status',
+    each: 'each', total: 'Total', taxes: 'Taxes included', method: 'Method',
+    bookingCode: 'Booking code',
     beforeTitle: 'Before your tour',
     bring: 'Bring closed-toe shoes, long pants, sunscreen, insect repellent, water, and a change of clothes.',
     policy: 'Policies: no refunds for no-shows, and no cancellations due to weather conditions.',
@@ -575,11 +572,10 @@ function priceLines(booking, t) {
 
 function paymentLabel(booking, lang) {
   const labels = {
-    simulated: { es: 'Simulado (demo) — sin cobro', en: 'Simulated (demo) — not charged' },
-    pending_verification: { es: 'Pendiente de verificación', en: 'Pending verification' },
-    paid: { es: 'Pagado', en: 'Paid' },
+    cash: { es: 'Efectivo — se paga el día del tour', en: 'Cash — paid on tour day' },
+    card: { es: 'Tarjeta (datáfono) — se paga el día del tour', en: 'Card — paid on tour day' },
   }
-  return (labels[booking.paymentStatus] || labels.pending_verification)[lang]
+  return (labels[booking.paymentMethod] || labels.card)[lang]
 }
 
 /* Fixed names instead of Intl: same output in Apps Script and in the Node tests */
@@ -632,7 +628,6 @@ function section(title, rowsHtml) {
 function renderEmail(booking, audience, extras) {
   const lang = audience === 'customer' ? booking.lang : 'es'
   const t = TEXT[lang]
-  const isDemo = booking.paymentStatus === 'simulated'
   const waDigits = whatsappDigits(booking.phone)
   const issued = Utilities.formatDate(booking.createdAt, CONFIG.TIMEZONE, 'dd/MM/yyyy HH:mm')
 
@@ -675,9 +670,7 @@ function renderEmail(booking, audience, extras) {
       <td style="padding:10px 0 2px;color:#1b4332;font-size:22px;font-weight:700;text-align:right;font-family:Georgia,'Times New Roman',serif;white-space:nowrap;">$${booking.total} <span style="font-size:13px;color:#6b7280;font-family:Helvetica,Arial,sans-serif;">USD</span></td>
     </tr>
     <tr><td colspan="2" style="padding:0 0 10px;color:#9ca3af;font-size:12px;">${t.taxes}</td></tr>
-    ${row(t.method, t.card)}
-    ${row(t.status, `<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;${isDemo ? 'background:#fef3c7;color:#92400e;' : 'background:#d8f3dc;color:#1b4332;'}">${escapeHtml(paymentLabel(booking, lang))}</span>`)}
-    ${isBusiness && booking.paymentReference ? row(t.reference, escapeHtml(booking.paymentReference)) : ''}`
+    ${row(t.method, `<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;background:#fef3c7;color:#92400e;">${escapeHtml(paymentLabel(booking, lang))}</span>`)}`
 
   const customerExtras = audience === 'customer'
     ? `<tr><td style="padding:22px 32px 4px;">
@@ -723,10 +716,7 @@ function renderEmail(booking, audience, extras) {
         ${section(t.payment, paymentRows)}
         ${customerExtras}
         <tr><td style="padding:26px 32px 28px;">
-          <p style="margin:0;font-size:12px;color:#9ca3af;line-height:1.5;">${[
-            audience === 'customer' ? t.legal : '',
-            isDemo ? (lang === 'en' ? 'Demo payment: no charge was made.' : 'Pago de demostración: no se realizó ningún cobro.') : '',
-          ].filter(Boolean).join(' ')}</p>
+          <p style="margin:0;font-size:12px;color:#9ca3af;line-height:1.5;">${audience === 'customer' ? t.legal : ''}</p>
         </td></tr>
       </table>
     </td></tr>
@@ -755,8 +745,7 @@ function renderPlainText(booking, audience) {
     '',
     ...priceLines(booking, t).map((line) => `${line.label}: ${t.qtyAt(line.qty, line.price)} ${t.each} = $${line.amount}`),
     `${t.total}: $${booking.total} USD (${t.taxes})`,
-    `${t.status}: ${paymentLabel(booking, lang)}`,
-    audience === 'business' && booking.paymentReference ? `${t.reference}: ${booking.paymentReference}` : null,
+    `${t.method}: ${paymentLabel(booking, lang)}`,
     '',
     audience === 'customer' ? t.legal : null,
   ].filter((line) => line !== null).join('\n')

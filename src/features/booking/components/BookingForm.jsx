@@ -3,12 +3,16 @@ import { useTranslation } from 'react-i18next'
 import {
   PRICE_PER_PERSON, CHILD_PRICE, MIN_PEOPLE, MAX_PEOPLE, TOUR_TIMES, BOOKING_LEAD_MINUTES, BUSINESS_TIMEZONE,
 } from '../../../config/business'
-import { processPayment } from '../services/payment'
 import { registerBooking } from '../services/bookingRegistry'
 import { DatePicker } from './DatePicker'
 
 /* `website` is a honeypot: hidden from people, filled by bots, rejected by the registry */
-const EMPTY = { date: '', time: TOUR_TIMES[0], adults: MIN_PEOPLE, children: 0, name: '', email: '', phone: '', notes: '', website: '' }
+const EMPTY = { date: '', time: TOUR_TIMES[0], adults: MIN_PEOPLE, children: 0, name: '', email: '', phone: '', notes: '', website: '', method: 'card' }
+
+const PAYMENT_METHODS = {
+  card: <><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></>,
+  cash: <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M6 12h.01M18 12h.01" /></>,
+}
 
 /* Today's date and minutes since midnight in Costa Rica, whatever the visitor's timezone */
 function businessNow() {
@@ -134,7 +138,7 @@ function Confirmation({ booking, reference, emailed, onReset }) {
       {emailed && (
         <p className="text-sm text-gray-600 mb-3">{t('booking.emailSent', { email: booking.email })}</p>
       )}
-      <p className="text-xs text-gray-400 mb-6">{t('booking.demoNote')}</p>
+      <p className="text-xs text-gray-400 mb-6">{t('booking.payNote', { total: booking.total })}</p>
       <button
         type="button"
         onClick={onReset}
@@ -197,11 +201,11 @@ export function BookingForm() {
     setStatus('processing')
     try {
       const lang = i18n.language
-      const payment = await processPayment({ ...form, time, total, lang })
+      // Nothing is charged online: the customer pays on tour day, by card reader or cash.
       // The registry prices and validates again on its side; the browser total is display-only
-      const { name, email, phone, notes, date, adults, children, website } = form
-      const registered = await registerBooking({ name, email, phone, notes, date, time, adults, children, lang, website, payment })
-      setReference(registered.code ?? payment.reference)
+      const { name, email, phone, notes, date, adults, children, website, method } = form
+      const registered = await registerBooking({ name, email, phone, notes, date, time, adults, children, lang, website, payment: { method } })
+      setReference(registered.code)
       setEmailed(registered.emailed)
       setStatus('idle')
       // the card shrinks to the confirmation; bring it into view
@@ -223,7 +227,7 @@ export function BookingForm() {
       className="bg-white rounded-2xl border border-gray-100 shadow-[0_8px_32px_-4px_rgba(0,0,0,0.10)] p-5 sm:p-8 scroll-mt-28"
     >
       {reference ? (
-        <Confirmation booking={{ ...form, time }} reference={reference} emailed={emailed} onReset={reset} />
+        <Confirmation booking={{ ...form, time, total }} reference={reference} emailed={emailed} onReset={reset} />
       ) : (
         <>
           {/* Header */}
@@ -357,16 +361,32 @@ export function BookingForm() {
             <div className="flex flex-col gap-5">
               <SectionTitle step={3}>{t('booking.paymentSection')}</SectionTitle>
 
-              {/* Método — la pasarela aporta sus propios campos de tarjeta; aquí no se capturan */}
-              <div className="flex items-center gap-3 rounded-xl border-2 border-forest-500 bg-forest-50/50 px-4 py-3.5">
-                <span className="w-4 h-4 rounded-full border-[5px] border-forest-500 bg-white flex-shrink-0" aria-hidden="true" />
-                <span className="flex-1 text-sm font-medium text-gray-800">{t('booking.cardMethod')}</span>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-                  className="text-forest-600">
-                  <rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" />
-                </svg>
-              </div>
+              {/* Método — solo informa al negocio; el cobro se hace en persona el día del tour */}
+              <fieldset disabled={status === 'processing'} className="flex flex-col gap-2.5">
+                <legend className={labelCls}>{t('booking.methodLbl')}</legend>
+                {Object.entries(PAYMENT_METHODS).map(([method, icon]) => (
+                  <label key={method} className="cursor-pointer">
+                    <input
+                      type="radio" name="booking-method" value={method}
+                      checked={form.method === method} onChange={set('method')}
+                      className="peer sr-only"
+                    />
+                    <span className="flex items-center gap-3 rounded-xl border-2 border-gray-200 px-4 py-3.5
+                                     transition-colors duration-200 hover:border-forest-300
+                                     peer-checked:border-forest-500 peer-checked:bg-forest-50/50
+                                     peer-checked:[&>.dot]:border-[5px] peer-checked:[&>.dot]:border-forest-500
+                                     peer-focus-visible:ring-2 peer-focus-visible:ring-forest-500 peer-focus-visible:ring-offset-1">
+                      <span className="dot w-4 h-4 rounded-full border-2 border-gray-300 bg-white flex-shrink-0" aria-hidden="true" />
+                      <span className="flex-1 text-sm font-medium text-gray-800">{t(`booking.${method}Method`)}</span>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                        className="text-forest-600">
+                        {icon}
+                      </svg>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
 
               {/* Resumen — formato de factura: concepto · cant. · precio · importe */}
               <section aria-labelledby="booking-summary-title" className="rounded-2xl border border-gray-200 overflow-hidden text-sm">
@@ -446,15 +466,11 @@ export function BookingForm() {
                            shadow-lg shadow-forest-900/20"
               >
                 {status === 'processing'
-                  ? <><Spinner />{t('booking.processing')}</>
-                  : t('booking.pay', { total })}
+                  ? <><Spinner />{t('booking.reserving')}</>
+                  : t('booking.reserve')}
               </button>
-              <p className="flex items-center justify-center gap-1.5 text-gray-500 text-[13px] sm:text-xs -mt-2">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                {t('booking.secureNote')}
+              <p className="text-center text-gray-500 text-[13px] sm:text-xs -mt-2">
+                {t('booking.payNote', { total })}
               </p>
             </div>
           </form>
