@@ -22,7 +22,10 @@ Todo corre en la cuenta de Google del negocio, sin servidor propio y sin costo.
    | `NOTIFY_EMAILS` | Correos del negocio que reciben la notificación, separados por coma | Sí |
    | `CALENDAR_ID` | ID de un calendario específico (*Configuración del calendario → Integrar el calendario*) | No; si falta, usa el calendario principal de la cuenta |
 
-   Los correos del negocio viven ahí, no en el código, así no quedan en el repositorio.6. **Autorizar y preparar.** En el editor, elegir la función `setup` en el selector junto a *Depurar* (por defecto aparece `doPost`, que no prepara nada) y presionar *Ejecutar*. Google pide permisos para la hoja, el calendario y el envío de correos. `setup` fija la zona horaria de la hoja en Costa Rica, guarda el ID de la hoja en `SPREADSHEET_ID` (la aplicación web la abre por ID) y crea la pestaña `Reservas` con sus encabezados.
+   Los correos del negocio viven ahí, no en el código, así no quedan en el repositorio.
+
+   El script agrega solo la propiedad `BOOKING_SEQ`: guarda el número de la última reserva, que da los códigos correlativos `TRP-0001`, `TRP-0002`… **No la borres ni la bajes**, porque los códigos se repetirían. Para que la numeración arranque en otro número (por ejemplo, después de 120 reservas anteriores), creala a mano con el último número usado (`120` → la próxima reserva será `TRP-0121`).
+6. **Autorizar y preparar.** En el editor, elegir la función `setup` en el selector junto a *Depurar* (por defecto aparece `doPost`, que no prepara nada) y presionar *Ejecutar*. Google pide permisos para la hoja, el calendario y el envío de correos. `setup` fija la zona horaria de la hoja en Costa Rica, guarda el ID de la hoja en `SPREADSHEET_ID` (la aplicación web la abre por ID) y crea la pestaña `Reservas` con sus encabezados.
 7. **Publicar.** *Implementar → Nueva implementación → Tipo: Aplicación web*:
    - *Ejecutar como:* **Yo**
    - *Quién tiene acceso:* **Cualquier persona**

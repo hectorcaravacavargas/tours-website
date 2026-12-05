@@ -12,7 +12,9 @@
  *   NOTIFY_EMAILS   business emails that get the notification, comma-separated (required)
  *   CALENDAR_ID     calendar for the events (optional; defaults to the account's main calendar)
  *   SPREADSHEET_ID  written by setup(); the web app opens the sheet by id (getActive* is not
- *                   guaranteed in web-app executions) */
+ *                   guaranteed in web-app executions)
+ *   BOOKING_SEQ     last booking number used, written by doPost (never delete it: codes would repeat)
+ */
 
 const CONFIG = {
   BUSINESS_NAME: 'Tour de Caballos El Trapiche',
@@ -64,7 +66,7 @@ function doPost(e) {
     const input = JSON.parse((e && e.postData && e.postData.contents) || '{}')
 
     // Honeypot: real people never fill the hidden "website" field. Pretend success, do nothing.
-    if (input.website) return jsonOut({ ok: true, code: newCode(new Date()), emailed: true })
+    if (input.website) return jsonOut({ ok: true, code: formatCode(bookingNumber() + 1), emailed: true })
 
     const now = businessNow(new Date())
     const result = validateBooking(input, now)
@@ -75,7 +77,7 @@ function doPost(e) {
     if (isRateLimited(booking.email)) return jsonOut({ ok: false, error: 'rate_limited' })
 
     booking.createdAt = new Date()
-    booking.code = newCode(booking.createdAt)
+    booking.code = nextCode()
 
     // The sheet row is the source of truth: written first, so a calendar or email
     // failure never loses the booking (and a retry never duplicates it).
@@ -184,12 +186,20 @@ function validateBooking(input, now) {
   }
 }
 
-/* Short, readable, unambiguous code: TRP-261124-K7QM */
-function newCode(date) {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  let suffix = ''
-  for (let i = 0; i < 4; i++) suffix += alphabet.charAt(Math.floor(Math.random() * alphabet.length))
-  return `TRP-${Utilities.formatDate(date, CONFIG.TIMEZONE, 'yyMMdd')}-${suffix}`
+/* Sequential, never reused codes: TRP-0001, TRP-0002… (TRP-10000 after 9999) */
+function bookingNumber() {
+  return Number(PropertiesService.getScriptProperties().getProperty('BOOKING_SEQ') || 0)
+}
+
+// Call only while holding the script lock, so two bookings can never get the same number
+function nextCode() {
+  const n = bookingNumber() + 1
+  PropertiesService.getScriptProperties().setProperty('BOOKING_SEQ', String(n))
+  return formatCode(n)
+}
+
+function formatCode(n) {
+  return `TRP-${String(n).padStart(4, '0')}`
 }
 
 /* Store visitor strings as plain text: no formulas (=, +, -, @) and no number parsing

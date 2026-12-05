@@ -247,13 +247,24 @@ test('honeypot submissions get a fake success shaped like a real one and touch n
   assert.equal(calls.events.length + calls.mails.length, 0)
 })
 
+test('booking codes are sequential and never reused; spam and rejected bookings do not use up a number', () => {
+  const { post, bookings } = loadScript()
+  const date = daysFromNow(5)
+  assert.equal(post({ ...VALID, date, website: 'spam.example' }).code, 'TRP-0001', 'honeypot shows the next code')
+  assert.equal(post({ ...VALID, date, adults: 0, children: 0 }).ok, false)
+  assert.equal(post({ ...VALID, date, email: 'a@example.com' }).code, 'TRP-0001')
+  assert.equal(post({ ...VALID, date, email: 'b@example.com' }).code, 'TRP-0002')
+  assert.equal(post({ ...VALID, date, email: 'c@example.com' }).code, 'TRP-0003')
+  assert.deepEqual(bookings().map((b) => b['Código']), ['TRP-0001', 'TRP-0002', 'TRP-0003'])
+})
+
 test('a booking writes a safe, formatted row, a calendar link and two escaped emails', () => {
   const { post, calls, ss, bookings } = loadScript()
   const date = daysFromNow(10)
   const out = post({ ...VALID, date, name: "María O'Neil-Rojas", phone: '0044 7700 900123', notes: '=HYPERLINK("http://evil")<script>x</script>' })
   assert.equal(out.ok, true)
   assert.equal(out.emailed, true)
-  assert.match(out.code, /^TRP-\d{6}-[A-Z2-9]{4}$/)
+  assert.equal(out.code, 'TRP-0001')
 
   const sheet = ss.sheet('Reservas')
   assert.equal(sheet.data[0][0], 'Fecha del tour', 'columns start with when')
